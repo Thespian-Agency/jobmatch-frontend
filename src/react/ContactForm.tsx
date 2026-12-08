@@ -31,7 +31,7 @@ export default function ContactForm({ form }: Props) {
   type ZodErrorType = z.typeToFlattenedError<FormInputsType>["fieldErrors"];
   const [errors, setErrors] = useState<ZodErrorType | null>(null);
 
-  const handleSubimt = (e: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
     const result = schema.safeParse(
@@ -46,69 +46,58 @@ export default function ContactForm({ form }: Props) {
 
     setPending(true);
 
-    grecaptcha.ready(function () {
-      grecaptcha
-        .execute(PUBLIC_RECAPTCHA_SITE_KEY, { action: "submit" })
-        .then(async function (token: string) {
-          const backendUrl = `${
-            import.meta.env.PUBLIC_FORM_BACKEND_URL
-          }/api/job_match/contact_us`;
+    const showResult = (success: boolean) => {
+      setPending(false);
+      setMessageSent({ isSent: true, success });
+    };
 
-          try {
-            const response = await fetch(backendUrl, {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify({
-                data: {
-                  company_name: "-",
-                  content: result.data.Poruka,
-                  email: result.data.Email,
-                  name: result.data.Ime,
-                  phone: "-",
-                  subject: `JobMatch kontakt forma | Želim ${result.data.Naslov.toLowerCase()}`,
-                },
-                token,
-              }),
-            });
-            setPending(false);
-            if (!response.ok) {
-              // throw new Error(`Response status: ${response.status}`);
-              setPending(false);
-              setMessageSent({
-                isSent: true,
-                success: false,
-              });
-            }
+    try {
+      if (typeof grecaptcha === "undefined") {
+        throw new Error("reCAPTCHA script not loaded");
+      }
 
-            const json = await response.json();
-            if (json.message === "success") {
-              setMessageSent({
-                isSent: true,
-                success: true,
-              });
-            } else {
-              setMessageSent({
-                isSent: true,
-                success: false,
-              });
-            }
-          } catch (error: any) {
-            console.error(error.message);
-            setPending(false);
-            setMessageSent({
-              isSent: true,
-              success: false,
-            });
-          }
-        });
-    });
+      await new Promise<void>((resolve) => grecaptcha.ready(resolve));
+      const token = await grecaptcha.execute(PUBLIC_RECAPTCHA_SITE_KEY, {
+        action: "submit",
+      });
+
+      const backendUrl = `${
+        import.meta.env.PUBLIC_FORM_BACKEND_URL
+      }/api/job_match/contact_us`;
+
+      const response = await fetch(backendUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          data: {
+            company_name: "-",
+            content: result.data.Poruka,
+            email: result.data.Email,
+            name: result.data.Ime,
+            phone: "-",
+            subject: `JobMatch kontakt forma | Želim ${result.data.Naslov.toLowerCase()}`,
+          },
+          token,
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`Response status: ${response.status}`);
+      }
+
+      const json = await response.json();
+      showResult(json.message === "success");
+    } catch (error) {
+      console.error("Contact form submit failed:", error);
+      showResult(false);
+    }
   };
 
   return (
     <form
-      onSubmit={handleSubimt}
+      onSubmit={handleSubmit}
       className="flex flex-col relative gap-40 p-52 bg-[#F7F7F7] items-start rounded-24"
     >
       {messageSent.isSent && (
